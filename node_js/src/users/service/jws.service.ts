@@ -5,7 +5,6 @@ import { SignJWT, exportJWK } from "jose";
 import type { ISigningKeyRepository, SigningKeyOidc } from "../repository/signing-key.repository.js";
 
 export class JwsService {
-    private repository: ISigningKeyRepository;
     private keyFilePath = {
         private: path.resolve("./private.pem"),
         public: path.resolve("./public.pem")
@@ -14,9 +13,7 @@ export class JwsService {
     private keyExpiryMs = 30 * 24 * 60 * 60 * 1000; // 30 วัน
     private cleanupRetentionMs = 7 * 24 * 60 * 60 * 1000; // 7 วัน
 
-    constructor(repository: ISigningKeyRepository) {
-        this.repository = repository;
-    }
+    constructor(private readonly repository: ISigningKeyRepository) {}
 
     // ======================
     // Instance methods

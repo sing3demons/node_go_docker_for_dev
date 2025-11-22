@@ -1,0 +1,14 @@
+services:
+  go-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        COMMIT: ${COMMIT:-dev}
+        BUILDTIME: ${BUILDTIME:-unknown}
+    image: go-server
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+    restart: unless-stopped

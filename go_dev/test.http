@@ -1,0 +1,7 @@
+@uri=http://localhost:8080
+
+
+GET {{uri}}/healthz HTTP/1.1
+
+###
+GET {{uri}}/x HTTP/1.1

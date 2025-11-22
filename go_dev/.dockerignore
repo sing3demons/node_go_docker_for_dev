@@ -1,0 +1,8 @@
+server
+bin/
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+test.http
+README.md

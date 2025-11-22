@@ -8,8 +8,8 @@ import { MemoryCacheProvider } from "./memory-cache.provider.js";
 
 export class JwsService {
     private keyFilePath = {
-        private: path.resolve("./private.pem"),
-        public: path.resolve("./public.pem")
+        private: path.resolve("./keys/private.pem"),
+        public: path.resolve("./keys/public.pem")
     };
     private rotationThresholdMs = 24 * 60 * 60 * 1000; // 1 วัน
     private keyExpiryMs = 30 * 24 * 60 * 60 * 1000; // 30 วัน

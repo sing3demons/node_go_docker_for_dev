@@ -39,5 +39,4 @@ export default {
       useESM: true,
     },
   },
-  setupFilesAfterEnv: ['<rootDir>/src/users/service/jws.service.setup.ts'],
 };

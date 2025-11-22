@@ -16,7 +16,7 @@ describe('JwsService', () => {
     mockKeys = new Map();
     
     mockRepository = {
-      findActiveKey: jest.fn().mockImplementation(async () => {
+      findActiveKey: jest.fn<() => Promise<SigningKeyOidc | null>>().mockImplementation(async () => {
         for (const key of mockKeys.values()) {
           if (!key.active) continue;
           if (!key.expiresAt) return key;
@@ -24,12 +24,12 @@ describe('JwsService', () => {
         }
         return null;
       }),
-      insertKey: jest.fn().mockImplementation(async (key: SigningKeyOidc) => {
+      insertKey: jest.fn<(key: SigningKeyOidc) => Promise<SigningKeyOidc>>().mockImplementation(async (key: SigningKeyOidc) => {
         const newKey = { ...key, _id: new ObjectId() };
         mockKeys.set(newKey.kid, newKey);
         return newKey;
       }),
-      deactivateKey: jest.fn().mockImplementation(async (keyId: ObjectId) => {
+      deactivateKey: jest.fn<(keyId: ObjectId) => Promise<void>>().mockImplementation(async (keyId: ObjectId) => {
         for (const key of mockKeys.values()) {
           if (key._id?.equals(keyId)) {
             key.active = false;
@@ -37,13 +37,13 @@ describe('JwsService', () => {
           }
         }
       }),
-      findActiveKeys: jest.fn().mockImplementation(async () => {
+      findActiveKeys: jest.fn<() => Promise<SigningKeyOidc[]>>().mockImplementation(async () => {
         const now = new Date();
         return Array.from(mockKeys.values()).filter(
           key => key.active && (!key.expiresAt || key.expiresAt > now)
         );
       }),
-      deleteOldKeys: jest.fn().mockImplementation(async (cutoffDate: Date) => {
+      deleteOldKeys: jest.fn<(cutoffDate: Date) => Promise<number>>().mockImplementation(async (cutoffDate: Date) => {
         let count = 0;
         for (const [kid, key] of mockKeys.entries()) {
           if (!key.active && key.expiresAt && key.expiresAt <= cutoffDate) {
@@ -53,7 +53,7 @@ describe('JwsService', () => {
         }
         return count;
       }),
-    };
+    } as jest.Mocked<ISigningKeyRepository>;
 
     jwsService = new JwsService(mockRepository);
   });
@@ -552,7 +552,7 @@ describe('JwsService', () => {
     });
 
     it('should log cleanup result', async () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       await jwsService.cleanupOldKeys();
 
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Cleanup old keys: deleted'));

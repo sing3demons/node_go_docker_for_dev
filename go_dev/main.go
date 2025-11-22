@@ -33,7 +33,11 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	app.HandleFunc("POST /upload", fileUploadHandler)
+	fileHandler := &FileManager{basePath: "uploads"}
+	app.HandleFunc("POST /upload", fileHandler.HandleFileUpload)
+	app.HandleFunc("DELETE /images/{id}", fileHandler.DeleteFileHandler)
+
+	app.HandleFunc("POST /xxx", fileUploadHandler)
 
 	// Serve static files from uploads directory
 	app.Handle("/images/", http.StripPrefix("/images/", http.FileServer(http.Dir("./uploads"))))
@@ -176,6 +180,132 @@ func isValidFileType(file []byte) bool {
 	return strings.HasPrefix(fileType, "image/") // Only allow images
 }
 
+type FileManager struct {
+	basePath string
+}
+
+func (fm *FileManager) SaveFile(fileName string, data []byte) (string, error) {
+	// Ensure the base path exists
+	if _, err := os.Stat(fm.basePath); os.IsNotExist(err) {
+		os.MkdirAll(fm.basePath, 0755)
+	}
+
+	filePath := filepath.Join(fm.basePath, fileName)
+	err := os.WriteFile(filePath, data, 0644)
+	if err != nil {
+		return "", err
+	}
+	return filePath, nil
+}
+
+func (fm *FileManager) GetFilePath(fileName string) string {
+	return filepath.Join(fm.basePath, fileName)
+}
+
+func (fm *FileManager) DeleteFile(fileName string) error {
+	filePath := filepath.Join(fm.basePath, fileName)
+	return os.Remove(filePath)
+}
+
+type RespFile struct {
+	ID   string `json:"id,omitempty"`
+	Href string `json:"href,omitempty"`
+}
+type Response struct {
+	w http.ResponseWriter
+
+	Error string `json:"error,omitempty"`
+	Data  any    `json:"data,omitempty"`
+}
+
+func (fm *FileManager) HandleFileUpload(w http.ResponseWriter, r *http.Request) {
+	resp := Response{w: w}
+
+	// [Existing code here]
+	r.ParseMultipartForm(10 << 20)
+	fileName := r.FormValue("filename")
+	if fileName == "" {
+		resp.JSONResponse(http.StatusBadRequest, map[string]string{
+			"error": "Filename is required",
+		})
+		return
+	}
+
+	// Retrieve the file from form data
+	file, handler, err := r.FormFile("file")
+	if err != nil {
+		resp.JSONResponse(http.StatusBadRequest, map[string]string{
+			"error": err.Error(),
+		})
+		return
+	}
+	defer file.Close()
+
+	// Read the file into a byte slice to validate its type
+	fileBytes, err := io.ReadAll(file)
+	if err != nil {
+		resp.JSONResponse(http.StatusBadRequest, map[string]string{
+			"error": "Invalid file",
+		})
+		return
+	}
+
+	if !isValidFileType(fileBytes) {
+		resp.JSONResponse(http.StatusUnsupportedMediaType, map[string]string{
+			"error": "Invalid file type",
+		})
+		return
+	}
+
+	ext := filepath.Ext(handler.Filename)
+	fmt.Println("EXT:", ext)
+
+	savedFilePath, err := fm.SaveFile(fileName+ext, fileBytes)
+	if err != nil {
+		resp.JSONResponse(http.StatusInternalServerError, map[string]string{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	host := os.Getenv("HOST")
+	if host == "" {
+		host = r.Host
+	}
+
+	// check start with http or https
+	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+		protocol := "http://"
+		if r.TLS != nil {
+			protocol = "https://"
+		}
+		host = protocol + host
+	}
+
+	resp.JSONResponse(http.StatusOK, RespFile{
+		ID:   fileName,
+		Href: host + "/images/" + filepath.Base(savedFilePath),
+	})
+}
+
+// DELETE /images/{id}
+func (fm *FileManager) DeleteFileHandler(w http.ResponseWriter, r *http.Request) {
+	resp := Response{w: w}
+	id := r.PathValue("id")
+	err := fm.DeleteFile(id)
+
+	if err != nil {
+		resp.JSONResponse(http.StatusInternalServerError, map[string]string{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	resp.JSONResponse(http.StatusOK, map[string]string{
+		"message": "success",
+	})
+}
+
 func fileUploadHandler(w http.ResponseWriter, r *http.Request) {
 	// [Existing code here]
 	r.ParseMultipartForm(10 << 20)
@@ -220,4 +350,19 @@ func fileUploadHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Error saving the file", http.StatusInternalServerError)
 		return
 	}
+	host := r.Host
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"href": host + "/images/" + fileName + ext,
+	})
+}
+
+func (r *Response) JSONResponse(status int, data interface{}) {
+	r.w.Header().Set("Content-Type", "application/json")
+	r.w.WriteHeader(status)
+
+	r.Data = data
+
+	json.NewEncoder(r.w).Encode(r.Data)
 }

@@ -19,16 +19,18 @@ var (
 )
 
 func main() {
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	app := http.NewServeMux()
+
+	app.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Hello, World!"))
 	})
 
-	http.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	app.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
 
-	http.HandleFunc("GET /x", func(w http.ResponseWriter, r *http.Request) {
+	app.HandleFunc("/x", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		// content-type application/json
 		w.Header().Set("Content-Type", "application/json")
@@ -53,7 +55,7 @@ func main() {
 
 	httpServer := &http.Server{
 		Addr:    ":" + httpPort,
-		Handler: nil,
+		Handler: app,
 	}
 
 	// HTTP Server startup
@@ -127,4 +129,22 @@ func shutdownService(shutDownList *[]any) <-chan struct{} {
 	wg.Wait()
 	close(blockExitChannel)
 	return blockExitChannel
+}
+
+type HandleFunc func(w http.ResponseWriter, r *http.Request)
+
+type Middleware func(HandleFunc) HandleFunc
+
+func preHandle(final HandleFunc, middlewares ...Middleware) HandleFunc {
+	if final == nil {
+		panic("no final handler")
+		// Or return a default handler.
+	}
+	// Execute the middleware in the same order and return the final func.
+	// This is a confusing and tricky construct :)
+	// We need to use the reverse order since we are chaining inwards.
+	for i := len(middlewares) - 1; i >= 0; i-- {
+		final = middlewares[i](final) // mw1(mw2(mw3(final)))
+	}
+	return final
 }

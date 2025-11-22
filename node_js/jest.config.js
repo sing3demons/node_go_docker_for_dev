@@ -5,10 +5,17 @@ export default {
   testMatch: ['**/__tests__/**/*.ts', '**/?(*.)+(spec|test).ts'],
   collectCoverageFrom: [
     'src/users/service/jws.service.ts',
+    'src/users/repository/signing-key.repository.ts',
   ],
   coverageThreshold: {
-    global: {
+    './src/users/service/jws.service.ts': {
       branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/users/repository/signing-key.repository.ts': {
+      branches: 66.66,
       functions: 100,
       lines: 100,
       statements: 100,

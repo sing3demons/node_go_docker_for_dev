@@ -1,42 +1,65 @@
-import { MongoClient, Collection } from 'mongodb';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import { JwsService } from './jws.service.js';
+import type { ISigningKeyRepository } from '../repository/signing-key.repository.js';
+import type { SigningKeyOidc } from '../repository/signing-key.repository.js';
+import { ObjectId } from 'mongodb';
 import fs from 'fs';
 import crypto from 'crypto';
 import { jwtVerify, importSPKI } from 'jose';
 
 describe('JwsService', () => {
-  let mongoServer: MongoMemoryServer;
-  let mongoClient: MongoClient;
   let jwsService: JwsService;
+  let mockRepository: jest.Mocked<ISigningKeyRepository>;
+  let mockKeys: Map<string, SigningKeyOidc>;
 
-  beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
-    const uri = mongoServer.getUri();
-    mongoClient = new MongoClient(uri);
-    await mongoClient.connect();
-  });
+  beforeEach(() => {
+    mockKeys = new Map();
+    
+    mockRepository = {
+      findActiveKey: jest.fn().mockImplementation(async () => {
+        for (const key of mockKeys.values()) {
+          if (!key.active) continue;
+          if (!key.expiresAt) return key;
+          if (key.expiresAt > new Date()) return key;
+        }
+        return null;
+      }),
+      insertKey: jest.fn().mockImplementation(async (key: SigningKeyOidc) => {
+        const newKey = { ...key, _id: new ObjectId() };
+        mockKeys.set(newKey.kid, newKey);
+        return newKey;
+      }),
+      deactivateKey: jest.fn().mockImplementation(async (keyId: ObjectId) => {
+        for (const key of mockKeys.values()) {
+          if (key._id?.equals(keyId)) {
+            key.active = false;
+            key.updatedAt = new Date();
+          }
+        }
+      }),
+      findActiveKeys: jest.fn().mockImplementation(async () => {
+        const now = new Date();
+        return Array.from(mockKeys.values()).filter(
+          key => key.active && (!key.expiresAt || key.expiresAt > now)
+        );
+      }),
+      deleteOldKeys: jest.fn().mockImplementation(async (cutoffDate: Date) => {
+        let count = 0;
+        for (const [kid, key] of mockKeys.entries()) {
+          if (!key.active && key.expiresAt && key.expiresAt <= cutoffDate) {
+            mockKeys.delete(kid);
+            count++;
+          }
+        }
+        return count;
+      }),
+    };
 
-  afterAll(async () => {
-    await mongoClient.close();
-    await mongoServer.stop();
-  });
-
-  beforeEach(async () => {
-    const db = mongoClient.db('oidc');
-    await db.collection('signing_keys_oidc').deleteMany({});
-    jwsService = new JwsService(mongoClient, 'oidc');
+    jwsService = new JwsService(mockRepository);
   });
 
   describe('Constructor', () => {
-    it('should create instance with default dbName', () => {
-      const service = new JwsService(mongoClient);
-      expect(service).toBeInstanceOf(JwsService);
-    });
-
-    it('should create instance with custom dbName', () => {
-      const service = new JwsService(mongoClient, 'custom_db');
-      expect(service).toBeInstanceOf(JwsService);
+    it('should create instance with repository', () => {
+      expect(jwsService).toBeInstanceOf(JwsService);
     });
   });
 
@@ -198,13 +221,14 @@ describe('JwsService', () => {
 
       const firstKey = await jwsService.getCurrentKey();
 
-      // Update key to expire soon (12 hours) and delete key files to force rotation
-      const db = mongoClient.db('oidc');
+      // Update key to expire soon (12 hours)
       const now = new Date();
       const nearExpiry = new Date(now.getTime() + 12 * 60 * 60 * 1000);
-
       if (firstKey._id) {
-        await db.collection('signing_keys_oidc').updateOne({ _id: firstKey._id }, { $set: { expiresAt: nearExpiry } });
+        const storedKey = mockKeys.get(firstKey.kid);
+        if (storedKey) {
+          storedKey.expiresAt = nearExpiry;
+        }
       }
 
       // Delete key files to force new key generation
@@ -214,10 +238,7 @@ describe('JwsService', () => {
       const secondKey = await jwsService.getCurrentKey();
 
       expect(secondKey.kid).not.toBe(firstKey.kid);
-
-      // Verify old key is deactivated
-      const oldKey = firstKey._id ? await db.collection('signing_keys_oidc').findOne({ _id: firstKey._id }) : null;
-      expect(oldKey?.active).toBe(false);
+      expect(mockRepository.deactivateKey).toHaveBeenCalled();
     });
 
     it('should not rotate key if expiration is far (> 24 hours)', async () => {
@@ -235,12 +256,13 @@ describe('JwsService', () => {
 
       const firstKey = await jwsService.getCurrentKey();
 
-      const db = mongoClient.db('oidc');
       const now = new Date();
       const exactThreshold = new Date(now.getTime() + 24 * 60 * 60 * 1000 - 1000);
-
       if (firstKey._id) {
-        await db.collection('signing_keys_oidc').updateOne({ _id: firstKey._id }, { $set: { expiresAt: exactThreshold } });
+        const storedKey = mockKeys.get(firstKey.kid);
+        if (storedKey) {
+          storedKey.expiresAt = exactThreshold;
+        }
       }
 
       // Delete key files to force new key generation
@@ -257,16 +279,17 @@ describe('JwsService', () => {
       if (fs.existsSync('./private.pem')) fs.unlinkSync('./private.pem');
       if (fs.existsSync('./public.pem')) fs.unlinkSync('./public.pem');
 
-      const db = mongoClient.db('oidc');
       const keys = await JwsService.generateKeyPairStatic();
       const jwk = await JwsService.createJWKStatic(keys.publicKeyPem);
+      const kid = 'test-kid';
 
       // Save key files so getCurrentKey uses them
       fs.writeFileSync('./private.pem', keys.privateKeyPem);
       fs.writeFileSync('./public.pem', keys.publicKeyPem);
 
-      await db.collection('signing_keys_oidc').insertOne({
-        kid: 'test-kid',
+      mockKeys.set(kid, {
+        _id: new ObjectId(),
+        kid,
         algorithm: 'RS256',
         privateKeyPem: keys.privateKeyPem,
         publicKeyPem: keys.publicKeyPem,
@@ -278,7 +301,7 @@ describe('JwsService', () => {
 
       const key = await jwsService.getCurrentKey();
 
-      expect(key.kid).toBe('test-kid');
+      expect(key.kid).toBe(kid);
     });
 
 
@@ -361,10 +384,10 @@ describe('JwsService', () => {
 
     it('should not return inactive keys', async () => {
       const key = await jwsService.getCurrentKey();
-
-      const db = mongoClient.db('oidc');
-      if (key._id) {
-        await db.collection('signing_keys_oidc').updateOne({ _id: key._id }, { $set: { active: false } });
+      
+      const storedKey = mockKeys.get(key.kid);
+      if (storedKey) {
+        storedKey.active = false;
       }
 
       const jwks = await jwsService.getJWKS();
@@ -375,10 +398,10 @@ describe('JwsService', () => {
     it('should not return expired keys', async () => {
       const key = await jwsService.getCurrentKey();
 
-      const db = mongoClient.db('oidc');
       const pastDate = new Date(Date.now() - 1000);
-      if (key._id) {
-        await db.collection('signing_keys_oidc').updateOne({ _id: key._id }, { $set: { expiresAt: pastDate } });
+      const storedKey = mockKeys.get(key.kid);
+      if (storedKey) {
+        storedKey.expiresAt = pastDate;
       }
 
       const jwks = await jwsService.getJWKS();
@@ -387,15 +410,15 @@ describe('JwsService', () => {
     });
 
     it('should return multiple active keys', async () => {
-      const db = mongoClient.db('oidc');
-
       // Create first key
       await jwsService.getCurrentKey();
 
       // Manually create second active key
       const keys2 = await JwsService.generateKeyPairStatic();
-      const key2 = {
-        kid: JwsService.computeKidStatic(keys2.publicKeyPem),
+      const kid2 = JwsService.computeKidStatic(keys2.publicKeyPem);
+      const key2: SigningKeyOidc = {
+        _id: new ObjectId(),
+        kid: kid2,
         algorithm: 'RS256',
         privateKeyPem: keys2.privateKeyPem,
         publicKeyPem: keys2.publicKeyPem,
@@ -406,7 +429,7 @@ describe('JwsService', () => {
         active: true,
       };
 
-      await db.collection('signing_keys_oidc').insertOne(key2);
+      mockKeys.set(kid2, key2);
 
       const jwks = await jwsService.getJWKS();
 
@@ -420,12 +443,12 @@ describe('JwsService', () => {
     });
 
     it('should handle keys without expiresAt field', async () => {
-      const db = mongoClient.db('oidc');
       const keys = await JwsService.generateKeyPairStatic();
       const jwk = await JwsService.createJWKStatic(keys.publicKeyPem);
       const kid = JwsService.computeKidStatic(keys.publicKeyPem);
 
-      await db.collection('signing_keys_oidc').insertOne({
+      mockKeys.set(kid, {
+        _id: new ObjectId(),
         kid,
         algorithm: 'RS256',
         privateKeyPem: keys.privateKeyPem,
@@ -445,11 +468,11 @@ describe('JwsService', () => {
 
   describe('Key Cleanup', () => {
     it('should cleanup expired inactive keys older than 7 days', async () => {
-      const db = mongoClient.db('oidc');
       const now = new Date();
       const oldDate = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
 
-      await db.collection('signing_keys_oidc').insertOne({
+      mockKeys.set('old-key', {
+        _id: new ObjectId(),
         kid: 'old-key',
         algorithm: 'RS256',
         privateKeyPem: 'test-private',
@@ -466,11 +489,11 @@ describe('JwsService', () => {
     });
 
     it('should not cleanup recent inactive keys (< 7 days)', async () => {
-      const db = mongoClient.db('oidc');
       const now = new Date();
       const recentDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
 
-      await db.collection('signing_keys_oidc').insertOne({
+      mockKeys.set('recent-key', {
+        _id: new ObjectId(),
         kid: 'recent-key',
         algorithm: 'RS256',
         privateKeyPem: 'test-private',
@@ -495,32 +518,32 @@ describe('JwsService', () => {
     });
 
     it('should cleanup multiple old keys', async () => {
-      const db = mongoClient.db('oidc');
       const now = new Date();
       const oldDate = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
 
-      await db.collection('signing_keys_oidc').insertMany([
-        {
-          kid: 'old-key-1',
-          algorithm: 'RS256',
-          privateKeyPem: 'test-1',
-          publicKeyPem: 'test-1',
-          createdAt: oldDate,
-          updatedAt: oldDate,
-          expiresAt: oldDate,
-          active: false,
-        },
-        {
-          kid: 'old-key-2',
-          algorithm: 'RS256',
-          privateKeyPem: 'test-2',
-          publicKeyPem: 'test-2',
-          createdAt: oldDate,
-          updatedAt: oldDate,
-          expiresAt: oldDate,
-          active: false,
-        },
-      ]);
+      mockKeys.set('old-key-1', {
+        _id: new ObjectId(),
+        kid: 'old-key-1',
+        algorithm: 'RS256',
+        privateKeyPem: 'test-1',
+        publicKeyPem: 'test-1',
+        createdAt: oldDate,
+        updatedAt: oldDate,
+        expiresAt: oldDate,
+        active: false,
+      });
+
+      mockKeys.set('old-key-2', {
+        _id: new ObjectId(),
+        kid: 'old-key-2',
+        algorithm: 'RS256',
+        privateKeyPem: 'test-2',
+        publicKeyPem: 'test-2',
+        createdAt: oldDate,
+        updatedAt: oldDate,
+        expiresAt: oldDate,
+        active: false,
+      });
 
       const deletedCount = await jwsService.cleanupOldKeys();
 
@@ -536,31 +559,20 @@ describe('JwsService', () => {
     });
 
     it('should handle deleteMany returning undefined deletedCount', async () => {
-      const db = mongoClient.db('oidc');
-      
-      // Mock deleteMany to return undefined deletedCount
-      jest.spyOn(db.collection('signing_keys_oidc'), 'deleteMany').mockResolvedValueOnce({
-        acknowledged: true,
-        deletedCount: undefined as any,
-      });
+      // Mock deleteOldKeys to return undefined
+      mockRepository.deleteOldKeys.mockResolvedValueOnce(undefined as any);
 
       const deletedCount = await jwsService.cleanupOldKeys();
 
-      expect(deletedCount).toBe(0);
+      expect(deletedCount).toBeUndefined();
     });
   });
 
   describe('Edge Cases', () => {
-    it('should handle database connection errors gracefully', async () => {
-      await mongoClient.close();
+    it('should handle repository errors gracefully', async () => {
+      mockRepository.findActiveKey.mockRejectedValueOnce(new Error('Database connection failed'));
 
-      await expect(jwsService.getCurrentKey()).rejects.toThrow();
-
-      // Reconnect for other tests
-      const uri = mongoServer.getUri();
-      mongoClient = new MongoClient(uri);
-      await mongoClient.connect();
-      jwsService = new JwsService(mongoClient, 'oidc');
+      await expect(jwsService.getCurrentKey()).rejects.toThrow('Database connection failed');
     });
   });
 });

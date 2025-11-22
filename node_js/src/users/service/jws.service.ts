@@ -1,24 +1,11 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { MongoClient, Collection, ObjectId } from "mongodb";
 import { SignJWT, exportJWK } from "jose";
-
-interface SigningKeyOidc {
-    _id?: ObjectId;
-    kid: string;
-    algorithm: string;
-    privateKeyPem: string;
-    publicKeyPem: string;
-    jwk?: any;
-    createdAt: Date;
-    updatedAt: Date;
-    expiresAt?: Date;
-    active: boolean;
-}
+import type { ISigningKeyRepository, SigningKeyOidc } from "../repository/signing-key.repository.js";
 
 export class JwsService {
-    private collection: Collection<SigningKeyOidc>;
+    private repository: ISigningKeyRepository;
     private keyFilePath = {
         private: path.resolve("./private.pem"),
         public: path.resolve("./public.pem")
@@ -27,8 +14,8 @@ export class JwsService {
     private keyExpiryMs = 30 * 24 * 60 * 60 * 1000; // 30 วัน
     private cleanupRetentionMs = 7 * 24 * 60 * 60 * 1000; // 7 วัน
 
-    constructor(mongoClient: MongoClient, dbName = "oidc") {
-        this.collection = mongoClient.db(dbName).collection("signing_keys_oidc");
+    constructor(repository: ISigningKeyRepository) {
+        this.repository = repository;
     }
 
     // ======================
@@ -72,8 +59,7 @@ export class JwsService {
             key = await this.createSigningKeyObject(keys.privateKeyPem, keys.publicKeyPem);
         }
 
-        await this.collection.insertOne(key);
-        return key;
+        return await this.repository.insertKey(key);
     }
 
     private needsRotation(key: SigningKeyOidc): boolean {
@@ -83,17 +69,13 @@ export class JwsService {
     }
 
     public async getCurrentKey(): Promise<SigningKeyOidc> {
-        const now = new Date();
-        let key = await this.collection.findOne({
-            active: true,
-            $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }]
-        });
+        let key = await this.repository.findActiveKey();
 
         if (!key) {
             return await this.createKey();
         } else if (this.needsRotation(key)) {
             // Deactivate old key (MongoDB always provides _id after insert)
-            await this.collection.updateOne({ _id: key._id }, { $set: { active: false, updatedAt: new Date() } });
+            await this.repository.deactivateKey(key._id!);
 
             // Generate new key
             return await this.createKey();
@@ -114,14 +96,7 @@ export class JwsService {
     }
 
     public async getJWKS(): Promise<{ keys: any[] }> {
-        const now = new Date();
-        const keys = await this.collection
-            .find({
-                active: true,
-                $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }]
-            })
-            .toArray();
-
+        const keys = await this.repository.findActiveKeys();
         return { keys: keys.map(k => k.jwk) };
     }
 
@@ -129,13 +104,10 @@ export class JwsService {
         const now = new Date();
         const cutoff = new Date(now.getTime() - this.cleanupRetentionMs);
 
-        const result = await this.collection.deleteMany({
-            active: false,
-            expiresAt: { $lte: cutoff }
-        });
+        const deletedCount = await this.repository.deleteOldKeys(cutoff);
 
-        console.log(`Cleanup old keys: deleted ${result.deletedCount} keys`);
-        return result.deletedCount || 0;
+        console.log(`Cleanup old keys: deleted ${deletedCount} keys`);
+        return deletedCount;
     }
 
     // ======================

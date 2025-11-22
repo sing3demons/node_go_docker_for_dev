@@ -645,7 +645,7 @@ describe('JwsService', () => {
         await jwsService.getCurrentKey();
         await jwsService.getJWKS();
         
-        jwsService.clearJWKSCache();
+        await jwsService.clearJWKSCache();
         
         await jwsService.getJWKS();
 
@@ -668,6 +668,20 @@ describe('JwsService', () => {
         expect(mockRepository.findActiveKeys).toHaveBeenCalledTimes(2);
         
         jest.restoreAllMocks();
+      });
+
+      it('should clear all cache at once', async () => {
+        await jwsService.getCurrentKey();
+        await jwsService.getJWKS();
+
+        await jwsService.clearAllCache();
+
+        await jwsService.getCurrentKey();
+        await jwsService.getJWKS();
+
+        // Both repositories should be called twice (initial + after clear)
+        expect(mockRepository.findActiveKey).toHaveBeenCalledTimes(2);
+        expect(mockRepository.findActiveKeys).toHaveBeenCalledTimes(2);
       });
     });
   });

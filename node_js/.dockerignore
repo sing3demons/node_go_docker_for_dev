@@ -1,0 +1,9 @@
+node_modules
+npm-debug.log
+dist
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+pnpm-lock.yaml
+README.md

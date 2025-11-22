@@ -32,6 +32,13 @@ export class SigningKeyRepository implements ISigningKeyRepository {
         this.collection = this.mongoClient.db(this.dbName).collection("signing_keys_oidc");
     }
 
+    async createIndexes(): Promise<void> {
+        await this.collection.createIndex({ kid: 1 }, { unique: true });
+        await this.collection.createIndex({ active: 1, expiresAt: 1 });
+        // { expire_at: 1 }, { expireAfterSeconds: 0 }
+        await this.collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    }
+
     async findActiveKey(): Promise<SigningKeyOidc | null> {
         const now = new Date();
         return await this.collection.findOne({

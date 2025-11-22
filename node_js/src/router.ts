@@ -7,10 +7,11 @@ import { JwsService } from "./services/jws.service.js";
 import { SigningKeyRepository } from "./users/repository/signing-key.repository.js";
 import { AuthController } from "./users/controller/auth.controller.js";
 
-export function setupRouter(dbClient: MongoClient): Router {
+export async function setupRouter(dbClient: MongoClient): Promise<Router> {
     const router: Router = Router();
     const userRepository = new UserRepository(dbClient);
     const signingKeyRepository = new SigningKeyRepository(dbClient);
+    await signingKeyRepository.createIndexes();
 
     const passwordService: IPasswordService = new PasswordService();
     const jwtService: JwsService = new JwsService(signingKeyRepository);

@@ -13,8 +13,6 @@ export class UserService {
     ) { }
 
     async registerUser(data: ISignedUpUser) {
-
-
         const exists = await this.userRepository.userIsExist({ username: data.username, email: data.email });
         if (exists.err) {
             return {

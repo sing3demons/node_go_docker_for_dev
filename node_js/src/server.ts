@@ -22,7 +22,7 @@ class AppServer {
             res.status(200).send('OK');
         });
 
-        this.app.use('/api/v1/auth', setupRouter(db));
+        this.app.use('/api/v1/auth', await setupRouter(db));
     }
 
     public start(): void {

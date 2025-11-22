@@ -48,7 +48,6 @@ export class AuthController {
             if (result.err) {
                 return res.status(400).json({
                     error: "invalid_request",
-                    error_description: result.desc,
                 });
             }
             return res.status(201).json({

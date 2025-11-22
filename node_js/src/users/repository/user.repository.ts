@@ -25,6 +25,14 @@ export class UserRepository implements IUserRepository {
 
     constructor(private readonly dbClient: MongoClient) { }
 
+    async createIndexes(): Promise<void> {
+        const db = this.dbClient.db(this.dbName);
+        const collection = db.collection<IUser>(this.collectionName);
+
+        await collection.createIndex({ username: 1 }, { unique: true });
+        await collection.createIndex({ email: 1 }, { unique: true });
+    }
+
     async userIsExist(filter: PartialFilterUser): Promise<IResult<boolean>> {
         try {
             const validateResult = validate(filterUserSchema.partial().refine(data => data.username || data.email, {

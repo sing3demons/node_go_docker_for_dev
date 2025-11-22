@@ -575,4 +575,100 @@ describe('JwsService', () => {
       await expect(jwsService.getCurrentKey()).rejects.toThrow('Database connection failed');
     });
   });
+
+  describe('Caching', () => {
+    describe('getCurrentKey cache', () => {
+      it('should cache current key and reuse it', async () => {
+        const firstCall = await jwsService.getCurrentKey();
+        const secondCall = await jwsService.getCurrentKey();
+
+        expect(firstCall.kid).toBe(secondCall.kid);
+        // Repository should be called only once
+        expect(mockRepository.findActiveKey).toHaveBeenCalledTimes(1);
+      });
+
+      it('should invalidate cache when key needs rotation', async () => {
+        // Clean up files first
+        if (fs.existsSync('./private.pem')) fs.unlinkSync('./private.pem');
+        if (fs.existsSync('./public.pem')) fs.unlinkSync('./public.pem');
+
+        const firstKey = await jwsService.getCurrentKey();
+
+        // Update key to expire soon
+        const now = new Date();
+        const nearExpiry = new Date(now.getTime() + 12 * 60 * 60 * 1000);
+        const storedKey = mockKeys.get(firstKey.kid);
+        if (storedKey) {
+          storedKey.expiresAt = nearExpiry;
+        }
+
+        // Delete key files to force new key generation
+        if (fs.existsSync('./private.pem')) fs.unlinkSync('./private.pem');
+        if (fs.existsSync('./public.pem')) fs.unlinkSync('./public.pem');
+
+        const secondKey = await jwsService.getCurrentKey();
+
+        expect(secondKey.kid).not.toBe(firstKey.kid);
+      });
+
+      it('should refresh cache after TTL expires', async () => {
+        const firstKey = await jwsService.getCurrentKey();
+        
+        // จำลองว่าเวลาผ่านไป 6 นาที (เกิน cache TTL 5 นาที)
+        jest.spyOn(Date, 'now')
+          .mockReturnValueOnce(Date.now()) // first call for cache check
+          .mockReturnValueOnce(Date.now() + 6 * 60 * 1000); // second call after TTL
+
+        const secondKey = await jwsService.getCurrentKey();
+
+        expect(firstKey.kid).toBe(secondKey.kid);
+        // Repository should be called twice (initial + after cache expiry)
+        expect(mockRepository.findActiveKey).toHaveBeenCalledTimes(2);
+        
+        jest.restoreAllMocks();
+      });
+    });
+
+    describe('JWKS cache', () => {
+      it('should cache JWKS response', async () => {
+        await jwsService.getCurrentKey();
+        
+        const firstJWKS = await jwsService.getJWKS();
+        const secondJWKS = await jwsService.getJWKS();
+
+        expect(firstJWKS).toEqual(secondJWKS);
+        // Repository should be called only once
+        expect(mockRepository.findActiveKeys).toHaveBeenCalledTimes(1);
+      });
+
+      it('should clear JWKS cache manually', async () => {
+        await jwsService.getCurrentKey();
+        await jwsService.getJWKS();
+        
+        jwsService.clearJWKSCache();
+        
+        await jwsService.getJWKS();
+
+        // Repository should be called twice (before and after cache clear)
+        expect(mockRepository.findActiveKeys).toHaveBeenCalledTimes(2);
+      });
+
+      it('should refresh JWKS cache after TTL expires', async () => {
+        await jwsService.getCurrentKey();
+        await jwsService.getJWKS();
+
+        // จำลองว่าเวลาผ่านไป 11 นาที (เกิน cache TTL 10 นาที)
+        jest.spyOn(Date, 'now')
+          .mockReturnValueOnce(Date.now()) // first call for cache check
+          .mockReturnValueOnce(Date.now() + 11 * 60 * 1000); // second call after TTL
+
+        await jwsService.getJWKS();
+
+        // Repository should be called twice (initial + after cache expiry)
+        expect(mockRepository.findActiveKeys).toHaveBeenCalledTimes(2);
+        
+        jest.restoreAllMocks();
+      });
+    });
+  });
 });

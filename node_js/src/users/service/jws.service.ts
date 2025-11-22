@@ -12,6 +12,11 @@ export class JwsService {
     private rotationThresholdMs = 24 * 60 * 60 * 1000; // 1 วัน
     private keyExpiryMs = 30 * 24 * 60 * 60 * 1000; // 30 วัน
     private cleanupRetentionMs = 7 * 24 * 60 * 60 * 1000; // 7 วัน
+    
+    // Cache สำหรับเก็บ current key
+    private currentKeyCache: SigningKeyOidc | null = null;
+    private cacheExpiryTime: number | null = null;
+    private readonly cacheTTL = 5 * 60 * 1000; // Cache 5 นาที
 
     constructor(private readonly repository: ISigningKeyRepository) {}
 
@@ -65,19 +70,49 @@ export class JwsService {
         return key.expiresAt.getTime() - now.getTime() < this.rotationThresholdMs;
     }
 
+    private isCacheValid(): boolean {
+        if (!this.currentKeyCache || !this.cacheExpiryTime) return false;
+        return Date.now() < this.cacheExpiryTime;
+    }
+
+    private setCacheKey(key: SigningKeyOidc): void {
+        this.currentKeyCache = key;
+        this.cacheExpiryTime = Date.now() + this.cacheTTL;
+    }
+
+    private clearCache(): void {
+        this.currentKeyCache = null;
+        this.cacheExpiryTime = null;
+    }
+
     public async getCurrentKey(): Promise<SigningKeyOidc> {
+        // ตรวจสอบ cache ก่อน
+        if (this.isCacheValid() && this.currentKeyCache) {
+            // ตรวจสอบว่า key ใน cache ยังไม่ต้อง rotate
+            if (!this.needsRotation(this.currentKeyCache)) {
+                return this.currentKeyCache;
+            }
+            // ถ้าต้อง rotate ให้ clear cache
+            this.clearCache();
+        }
+
         let key = await this.repository.findActiveKey();
 
         if (!key) {
-            return await this.createKey();
+            key = await this.createKey();
+            this.setCacheKey(key);
+            return key;
         } else if (this.needsRotation(key)) {
             // Deactivate old key (MongoDB always provides _id after insert)
             await this.repository.deactivateKey(key._id!);
 
             // Generate new key
-            return await this.createKey();
+            key = await this.createKey();
+            this.setCacheKey(key);
+            return key;
         }
 
+        this.setCacheKey(key);
         return key as SigningKeyOidc;
     }
 
@@ -92,9 +127,30 @@ export class JwsService {
             .sign(privateKeyObject);
     }
 
+    // Cache สำหรับ JWKS
+    private jwksCache: { keys: any[] } | null = null;
+    private jwksCacheExpiry: number | null = null;
+    private readonly jwksCacheTTL = 10 * 60 * 1000; // Cache JWKS 10 นาที
+
     public async getJWKS(): Promise<{ keys: any[] }> {
+        // ตรวจสอบ JWKS cache
+        if (this.jwksCache && this.jwksCacheExpiry && Date.now() < this.jwksCacheExpiry) {
+            return this.jwksCache;
+        }
+
         const keys = await this.repository.findActiveKeys();
-        return { keys: keys.map(k => k.jwk) };
+        const jwks = { keys: keys.map(k => k.jwk) };
+        
+        // เก็บลง cache
+        this.jwksCache = jwks;
+        this.jwksCacheExpiry = Date.now() + this.jwksCacheTTL;
+        
+        return jwks;
+    }
+
+    public clearJWKSCache(): void {
+        this.jwksCache = null;
+        this.jwksCacheExpiry = null;
     }
 
     public async cleanupOldKeys(): Promise<number> {

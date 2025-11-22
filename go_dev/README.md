@@ -5,3 +5,11 @@ docker build -t go-server .
 docker run -p 8080:8080 go-server
 docker run -p 9000:9000 -e PORT=9000 go-server
 ```
+
+```
+docker build \                   
+  --build-arg COMMIT="$(git rev-parse HEAD 2>/dev/null || echo dev)" \
+  --build-arg BUILDTIME="$(date "+%Y-%m-%dT%H:%M:%S%z")" \
+  -t go-server .
+docker run -p 8080:8080 go-server
+```

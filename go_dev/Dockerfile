@@ -1,25 +1,22 @@
 FROM golang:1.24.8-alpine AS builder
-
 RUN apk add --no-cache git
-
-# Best practice env
-ENV CGO_ENABLED=0 \
-    GOOS=linux \
-    GOARCH=amd64
 
 WORKDIR /app
 
-# Copy go mod files (better cache)
 COPY go.mod ./
-# COPY go.sum ./
 RUN go mod download
 
-# Copy source
 COPY . .
 
-# Build the binary
-RUN go build -trimpath -ldflags="-w -s -X main.buildcommit=`git rev-parse --short HEAD` -X main.buildtime=`date "+%Y-%m-%dT%H:%M:%S%Z:00"`" -o server .
+# ต้องประกาศ ARG ก่อนใช้!
+ARG COMMIT=dev
+ARG BUILDTIME=unknown
 
+RUN go build -trimpath -ldflags="\
+    -w -s \
+    -X main.buildcommit=$COMMIT \
+    -X main.buildtime=$BUILDTIME" \
+    -o server .
 
 # =========================
 # 2. Runtime Stage

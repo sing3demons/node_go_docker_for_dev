@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,6 +32,11 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
+
+	app.HandleFunc("POST /upload", fileUploadHandler)
+
+	// Serve static files from uploads directory
+	app.Handle("/images/", http.StripPrefix("/images/", http.FileServer(http.Dir("./uploads"))))
 
 	app.HandleFunc("/x", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -147,4 +155,69 @@ func preHandle(final HandleFunc, middlewares ...Middleware) HandleFunc {
 		final = middlewares[i](final) // mw1(mw2(mw3(final)))
 	}
 	return final
+}
+
+func createFile(filename string) (*os.File, error) {
+	// Create an uploads directory if it doesn’t exist
+	if _, err := os.Stat("uploads"); os.IsNotExist(err) {
+		os.Mkdir("uploads", 0755)
+	}
+
+	// Build the file path and create it
+	dst, err := os.Create(filepath.Join("uploads", filename))
+	if err != nil {
+		return nil, err
+	}
+
+	return dst, nil
+}
+func isValidFileType(file []byte) bool {
+	fileType := http.DetectContentType(file)
+	return strings.HasPrefix(fileType, "image/") // Only allow images
+}
+
+func fileUploadHandler(w http.ResponseWriter, r *http.Request) {
+	// [Existing code here]
+	r.ParseMultipartForm(10 << 20)
+	fileName := r.FormValue("filename")
+	if fileName == "" {
+		http.Error(w, "Filename is required", http.StatusBadRequest)
+		return
+	}
+
+	// Retrieve the file from form data
+	file, handler, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, "Error retrieving the file", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+
+	// Read the file into a byte slice to validate its type
+	fileBytes, err := io.ReadAll(file)
+	if err != nil {
+		http.Error(w, "Invalid file", http.StatusBadRequest)
+		return
+	}
+
+	if !isValidFileType(fileBytes) {
+		http.Error(w, "Invalid file type", http.StatusUnsupportedMediaType)
+		return
+	}
+
+	ext := filepath.Ext(handler.Filename) // เช่น .png
+	fmt.Println("EXT:", ext)
+
+	dst, err := createFile(fileName + ext)
+	if err != nil {
+		http.Error(w, "Error saving the file", http.StatusInternalServerError)
+		return
+	}
+	defer dst.Close()
+
+	// Write the file bytes to the destination file
+	if _, err := dst.Write(fileBytes); err != nil {
+		http.Error(w, "Error saving the file", http.StatusInternalServerError)
+		return
+	}
 }

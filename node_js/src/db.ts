@@ -1,8 +1,9 @@
 import mongodb, { type MongoClient } from 'mongodb';
+import config from './config.js';
 
 
 async function connectToDatabase(): Promise<MongoClient> {
-    const mongoUrl = process.env.MONGO_URL || 'mongodb://localhost:27017';
+    const mongoUrl = config.get<string>('mongoUri');
     if (!mongoUrl) {
         throw new Error('MONGO_URL is not defined in environment variables');
     }

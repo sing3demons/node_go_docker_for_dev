@@ -3,8 +3,8 @@ import path from "path";
 import crypto from "crypto";
 import { SignJWT, exportJWK } from "jose";
 import type { ISigningKeyRepository, SigningKeyOidc } from "../repository/signing-key.repository.js";
-import type { ICacheProvider } from "./cache.interface.js";
-import { MemoryCacheProvider } from "./memory-cache.provider.js";
+import type { ICacheProvider } from "../../services/cache.interface.js";
+import { MemoryCacheProvider } from "../../services/memory-cache.provider.js";
 
 export class JwsService {
     private keyFilePath = {

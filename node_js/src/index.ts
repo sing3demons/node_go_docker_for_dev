@@ -1,45 +1,20 @@
-import type { Server } from "http";
-import app from "./server.js";
+import AppServer from "./server.js";
+import { connectToDatabase } from "./db.js";
+import config from "./config.js";
 
 const PORT = process.env.PORT || 3000;
 
 async function startServer() {
+
+    const appServer = new AppServer(config.get('port'));
+    const db = await connectToDatabase();
+    await appServer.initialize(db);
     // --- Start server ---
-    const server = app.listen(PORT, () => {
-        console.log(`Server started on port ${PORT}`);
-    });
+    appServer.start();
 
-
-    // handle Ctrl+C
-    process.on('SIGINT', () => shutdown(server, 'SIGINT'));
-
-    // handle docker stop / kubernetes
-    process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
 }
 
-// --- Graceful Shutdown ---
-const shutdown = (server: Server, signal: string) => {
-    console.log(`\nReceived ${signal}. Shutting down gracefully...`);
-
-    // ปิดไม่ให้รับ request ใหม่
-    server.close(err => {
-        if (err) {
-            console.error('Error closing server:', err);
-            process.exit(1);
-        }
-
-        console.log('HTTP server closed.');
-        process.exit(0);
-    });
-
-    // Timeout กันเซิฟเวอร์ค้าง
-    setTimeout(() => {
-        console.warn('Force shutdown due to timeout.');
-        process.exit(1);
-    }, 10_000).unref(); // 10 วินาที
-};
-
-startServer().catch(err => {
-    console.error('Failed to start server:', err);
+startServer().catch((error: Error) => {
+    console.error("Failed to start server:", error);
     process.exit(1);
 });

@@ -62,7 +62,10 @@ export class UserRepository implements IUserRepository {
 
             const result = await collection.insertOne(newUser);
 
-            return { err: false, desc: "success", result };
+            return { err: false, desc: "success", result: {
+                ...result,
+                ...newUser,
+            } };
         } catch (error) {
             if (error instanceof MongoError) {
                 // duplicate key error

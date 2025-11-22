@@ -1,22 +1,21 @@
 import { validate } from "../../utils/validate.js";
 import type { IUserRepository } from "../repository/user.repository.js";
-import { isEmail, loginSchema, signedUpSchema, UserResponseSchema, type ISignedUpUser, type IUserResponse } from "../schema/user.js";
-import type { IPasswordService } from "./password.service.js";
+import { isEmail, loginSchema, signedUpSchema, UserResponseSchema, UserSchema, type ISignedUpUser, type IUserResponse } from "../schema/user.js";
+import type { JwsService } from "../../services/jws.service.js";
+import type { IPasswordService } from "../../services/password.service.js";
+import config from "../../config.js";
 
 export class UserService {
-    constructor(private readonly userRepository: IUserRepository, private readonly passwordService: IPasswordService) { }
+    constructor(
+        private readonly userRepository: IUserRepository,
+        private readonly passwordService: IPasswordService,
+        private readonly jwtService: JwsService
+    ) { }
 
-    async registerUser(userData: Record<string, unknown>) {
-        const validationResult = validate(signedUpSchema, userData);
-        if (!validationResult.success) {
-            return {
-                err: true,
-                desc: validationResult.desc,
-                data: null,
-            };
-        }
+    async registerUser(data: ISignedUpUser) {
 
-        const exists = await this.userRepository.userIsExist({ username: validationResult.data.username, email: validationResult.data.email });
+
+        const exists = await this.userRepository.userIsExist({ username: data.username, email: data.email });
         if (exists.err) {
             return {
                 err: true,
@@ -26,28 +25,42 @@ export class UserService {
         }
 
         // hash password here before save to db
-        const hashedPassword = await this.passwordService.hash(validationResult.data.password);
+        const hashedPassword = await this.passwordService.hash(data.password);
         const body: ISignedUpUser = {
-            ...validationResult.data,
+            ...data,
             password: hashedPassword,
         };
 
-        return await this.userRepository.createUser(body);
+        const result = await this.userRepository.createUser(body);
+        if (result.err) {
+            return {
+                err: true,
+                desc: result.desc,
+                data: null,
+            };
+        }
+
+        const userResponse = validate(UserSchema, result.result);
+        if (!userResponse.success) {
+            return {
+                err: true,
+                desc: userResponse.desc,
+                data: null,
+            };
+        }
+        return {
+            err: false,
+            desc: "success",
+            data: {
+                id: userResponse.data.id,
+                href: config.get<string>('hostname') + `/api/v1/users/${userResponse.data.id}`,
+            },
+        }
     }
 
 
     async login(username: string, password: string) {
         try {
-            // const validateResult = validate(loginSchema, { username, password });
-            // if (!validateResult.success) {
-            //     return {
-            //         err: true,
-            //         desc: validateResult.desc,
-            //         data: null,
-            //     };
-            // }
-            // check username is username or email
-            // validate email format regex
             const isEmailUser = isEmail(username);
             const filter = isEmailUser ? { email: username } : { username };
 
@@ -70,15 +83,34 @@ export class UserService {
                 };
             }
 
-            const userResponse: IUserResponse = UserResponseSchema.parse({
-                ...user,
-                href: `/users/${user.id}`,
-            });
+
+            const userResponse = validate(UserSchema, user);
+            if (!userResponse.success) {
+                return {
+                    err: true,
+                    desc: userResponse.desc,
+                    data: null,
+                };
+            }
+
+            // generate jwt token 
+            const userPayload = {
+                sub: userResponse.data.id,
+                username: userResponse.data.username,
+                email: userResponse.data.email,
+                role: userResponse.data.role,
+                iss: config.get<string>('hostname'),
+            };
+
+            const token = await this.jwtService.sign(userPayload);
 
             return {
                 err: false,
                 desc: "success",
-                data: userResponse,
+                data: {
+                    access_token: token,
+                    token_type: "Bearer",
+                },
             };
 
         } catch (error) {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { JwsService } from './jws.service.js';
-import type { ISigningKeyRepository } from '../repository/signing-key.repository.js';
-import type { SigningKeyOidc } from '../repository/signing-key.repository.js';
+import type { ISigningKeyRepository } from '../users/repository/signing-key.repository.js';
+import type { SigningKeyOidc } from '../users/repository/signing-key.repository.js';
 import { ObjectId } from 'mongodb';
 import fs from 'fs';
 import crypto from 'crypto';

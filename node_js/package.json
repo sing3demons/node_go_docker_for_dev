@@ -1,13 +1,16 @@
 {
   "name": "node_js",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "",
   "main": "index.js",
   "type": "module",
   "scripts": {
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
+    "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage"
   },
   "keywords": [],
   "author": "",
@@ -15,13 +18,22 @@
   "packageManager": "pnpm@10.4.1",
   "devDependencies": {
     "@types/express": "^5.0.5",
+    "@types/jest": "^30.0.0",
     "@types/morgan": "^1.9.10",
     "@types/node": "^24.10.1",
+    "jest": "^30.2.0",
+    "mongodb-memory-server": "^10.3.0",
+    "ts-jest": "^29.4.5",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "argon2": "^0.44.0",
     "express": "^5.1.0",
-    "morgan": "^1.10.1"
+    "jose": "^6.1.2",
+    "mongodb": "^7.0.0",
+    "morgan": "^1.10.1",
+    "uuid": "^13.0.0",
+    "zod": "^4.1.12"
   }
 }

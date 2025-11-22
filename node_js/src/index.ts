@@ -1,27 +1,24 @@
-import express from 'express';
-import morgan from 'morgan';
+import type { Server } from "http";
+import app from "./server.js";
 
-const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json());
-app.use(morgan('dev'));
+async function startServer() {
+    // --- Start server ---
+    const server = app.listen(PORT, () => {
+        console.log(`Server started on port ${PORT}`);
+    });
 
-app.get('/', (req, res) => {
-    res.send('Hello, World!');
-});
 
-app.get('/healthz', (req, res) => {
-    res.status(200).send('OK');
-});
+    // handle Ctrl+C
+    process.on('SIGINT', () => shutdown(server, 'SIGINT'));
 
-// --- Start server ---
-const server = app.listen(PORT, () => {
-    console.log(`Server started on port ${PORT}`);
-});
+    // handle docker stop / kubernetes
+    process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
+}
 
 // --- Graceful Shutdown ---
-const shutdown = (signal: string) => {
+const shutdown = (server: Server, signal: string) => {
     console.log(`\nReceived ${signal}. Shutting down gracefully...`);
 
     // ปิดไม่ให้รับ request ใหม่
@@ -42,8 +39,7 @@ const shutdown = (signal: string) => {
     }, 10_000).unref(); // 10 วินาที
 };
 
-// handle Ctrl+C
-process.on('SIGINT', () => shutdown('SIGINT'));
-
-// handle docker stop / kubernetes
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+startServer().catch(err => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+});

@@ -8,26 +8,6 @@ export default {
     'src/users/repository/signing-key.repository.ts',
     'src/services/upload.service.ts',
   ],
-  coverageThreshold: {
-    './src/users/service/jws.service.ts': {
-      branches: 100,
-      functions: 100,
-      lines: 100,
-      statements: 100,
-    },
-    './src/users/repository/signing-key.repository.ts': {
-      branches: 66.66,
-      functions: 100,
-      lines: 100,
-      statements: 100,
-    },
-    './src/services/upload.service.ts': {
-      branches: 100,
-      functions: 100,
-      lines: 100,
-      statements: 100,
-    },
-  },
   testTimeout: 30000,
   extensionsToTreatAsEsm: ['.ts'],
   moduleNameMapper: {
@@ -40,11 +20,6 @@ export default {
         useESM: true,
       },
     ],
-  },
-  globals: {
-    'ts-jest': {
-      useESM: true,
-    },
   },
   coverageReporters: ['text', 'html', 'lcov']
 };

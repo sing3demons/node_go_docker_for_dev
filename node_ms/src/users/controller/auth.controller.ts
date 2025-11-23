@@ -6,7 +6,6 @@ import { loginSchema, signedUpSchema } from "../schema/user.js";
 export class AuthController {
     constructor(private readonly userService: UserService) { }
 
-
     async login(req: Request, res: Response) {
         try {
             const validateBody = validate(loginSchema, req.body);
@@ -61,4 +60,21 @@ export class AuthController {
         }
     }
 
+    async getProfile(req: Request, res: Response) {
+        try {
+            const authHeader = req.headers.authorization;
+            if (!authHeader || !authHeader.startsWith("Bearer ")) {
+                return res.status(401).json({ error: "unauthorized" });
+            }
+            const token = authHeader.substring(7);
+            const result = await this.userService.getProfile(token);
+            if (result.err) {
+                return res.status(401).json({ error: "unauthorized" });
+            }
+            return res.status(200).json({ data: result.data });
+        } catch (error) {
+            console.error("AuthController.getProfile error:", error);
+            return res.status(500).json({ error: "server_error" });
+        }
+    }
 }

@@ -18,6 +18,7 @@ export interface IUserRepository {
     createUser(userData: ISignedUpUser): Promise<IResult<InsertOneResult<IUser>>>;
     findUserByUsername(filter: PartialFilterUser): Promise<IResult<IUser>>;
     userIsExist(filter: PartialFilterUser): Promise<IResult<boolean>>;
+    findUserById(userId: string): Promise<IResult<IUser>>;
 }
 export class UserRepository implements IUserRepository {
     private dbName: string = 'app_db';
@@ -70,10 +71,12 @@ export class UserRepository implements IUserRepository {
 
             const result = await collection.insertOne(newUser);
 
-            return { err: false, desc: "success", result: {
-                ...result,
-                ...newUser,
-            } };
+            return {
+                err: false, desc: "success", result: {
+                    ...result,
+                    ...newUser,
+                }
+            };
         } catch (error) {
             if (error instanceof MongoError) {
                 // duplicate key error
@@ -122,6 +125,50 @@ export class UserRepository implements IUserRepository {
             const collection = db.collection<IUser>(this.collectionName);
 
             const user = await collection.findOne(filter);
+
+            if (!user) {
+                return { err: true, desc: "user_not_found", result: null };
+            }
+
+            return { err: false, desc: "success", result: user };
+        } catch (error) {
+            if (error instanceof MongoError) {
+                // Network/Connection errors
+                if (error.message.includes('ECONNREFUSED') || error.message.includes('ETIMEDOUT')) {
+                    return { err: true, desc: "database_connection_error", result: null };
+                }
+
+                // Topology destroyed
+                if (error.message.includes('topology') || error.message.includes('destroyed')) {
+                    return { err: true, desc: "database_connection_lost", result: null };
+                }
+
+                // Authentication errors
+                if (error.code === 18 || error.code === 13) {
+                    return { err: true, desc: "database_auth_error", result: null };
+                }
+
+                // Invalid query/operation
+                if (error.code === 2) {
+                    return { err: true, desc: "invalid_query", result: null };
+                }
+
+                return { err: true, desc: `database_error: ${error.message}`, result: null };
+            }
+
+            return { err: true, desc: (error as Error).message, result: null };
+        }
+    }
+
+    // findUserById
+    async findUserById(userId: string): Promise<IResult<IUser>> {
+        try {
+            const db = this.dbClient.db(this.dbName);
+            const collection = db.collection<IUser>(this.collectionName);
+
+            const user = await collection.findOne({ id: userId }, {
+                projection: { password: 0 } // exclude password field
+            });
 
             if (!user) {
                 return { err: true, desc: "user_not_found", result: null };

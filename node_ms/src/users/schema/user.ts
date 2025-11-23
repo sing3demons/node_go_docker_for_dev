@@ -63,6 +63,26 @@ function isEmail(email: string): boolean {
     return EmailSchema.safeParse(email).success;
 }
 
+// {
+//   "sub": "019aac22-7c9f-701c-953a-9fd6c65a8394",
+//   "username": "testuser",
+//   "email": "testuser@example.com",
+//   "role": "user",
+//   "iss": "localhost",
+//   "iat": 1763871711,
+//   "exp": 1763875311
+// }
+const JWTPayloadSchema = z.object({
+    sub: z.string(),
+    username: z.string(),
+    email: z.string(),
+    role: z.enum(['user', 'admin']),
+    iss: z.string(),
+    aud: z.string().optional(),
+    iat: z.number(),
+    exp: z.number(),
+});
+
 export {
     type IUser,
     UserSchema,
@@ -76,4 +96,5 @@ export {
     type IUserResponse,
     UserResponseSchema,
     isEmail,
+    JWTPayloadSchema
 };

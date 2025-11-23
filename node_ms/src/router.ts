@@ -31,6 +31,8 @@ export async function setupRouter(dbClient: MongoClient): Promise<Router> {
     const authController = new AuthController(userService);
     router.post('/login', authController.login.bind(authController));
     router.post('/register', authController.register.bind(authController));
+    // profile
+    router.get('/profile', authController.getProfile.bind(authController));
 
     return router;
 }   

@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { SignJWT, exportJWK } from "jose";
+import { SignJWT, exportJWK, jwtVerify, type JWTPayload } from "jose";
 import type { ISigningKeyRepository, SigningKeyOidc } from "../users/repository/signing-key.repository.js";
 import type { ICacheProvider } from "./cache.interface.js";
 import { MemoryCacheProvider } from "./memory-cache.provider.js";
@@ -14,7 +14,7 @@ export class JwsService {
     private rotationThresholdMs = 24 * 60 * 60 * 1000; // 1 วัน
     private keyExpiryMs = 30 * 24 * 60 * 60 * 1000; // 30 วัน
     private cleanupRetentionMs = 7 * 24 * 60 * 60 * 1000; // 7 วัน
-    
+
     // Cache configuration
     private readonly cacheTTL = 5 * 60 * 1000; // Cache 5 นาที
     private readonly jwksCacheTTL = 10 * 60 * 1000; // Cache JWKS 10 นาที
@@ -24,7 +24,7 @@ export class JwsService {
     constructor(
         private readonly repository: ISigningKeyRepository,
         private readonly cacheProvider: ICacheProvider = new MemoryCacheProvider()
-    ) {}
+    ) { }
 
     // ======================
     // Instance methods
@@ -79,7 +79,7 @@ export class JwsService {
     public async getCurrentKey(): Promise<SigningKeyOidc> {
         // ตรวจสอบ cache ก่อน
         const cachedKey = await this.cacheProvider.get<SigningKeyOidc>(this.CACHE_KEY_CURRENT);
-        
+
         if (cachedKey) {
             // ตรวจสอบว่า key ใน cache ยังไม่ต้อง rotate
             if (!this.needsRotation(cachedKey)) {
@@ -120,20 +120,34 @@ export class JwsService {
             .sign(privateKeyObject);
     }
 
+    public async verify(token: string): Promise<JWTPayload | null> {
+        try {
+            const key = await this.getCurrentKey();
+            const publicKeyObject = crypto.createPublicKey(key.publicKeyPem);
+            const { payload } = await jwtVerify(token, publicKeyObject, {
+                algorithms: ["RS256"],
+            });
+            return payload;
+        } catch (error) {
+            console.error("JwsService.verify error:", error);
+            return null;
+        }
+    }
+
     public async getJWKS(): Promise<{ keys: any[] }> {
         // ตรวจสอบ JWKS cache
         const cachedJWKS = await this.cacheProvider.get<{ keys: any[] }>(this.CACHE_KEY_JWKS);
-        
+
         if (cachedJWKS) {
             return cachedJWKS;
         }
 
         const keys = await this.repository.findActiveKeys();
         const jwks = { keys: keys.map(k => k.jwk) };
-        
+
         // เก็บลง cache
         await this.cacheProvider.set(this.CACHE_KEY_JWKS, jwks, this.jwksCacheTTL);
-        
+
         return jwks;
     }
 

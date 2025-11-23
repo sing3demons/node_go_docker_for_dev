@@ -1,6 +1,6 @@
 import { validate } from "../../utils/validate.js";
 import type { IUserRepository } from "../repository/user.repository.js";
-import { isEmail, loginSchema, signedUpSchema, UserResponseSchema, UserSchema, type ISignedUpUser, type IUserResponse } from "../schema/user.js";
+import { isEmail, JWTPayloadSchema, loginSchema, signedUpSchema, UserResponseSchema, UserSchema, type ISignedUpUser, type IUserResponse } from "../schema/user.js";
 import type { JwsService } from "../../services/jws.service.js";
 import type { IPasswordService } from "../../services/password.service.js";
 import config from "../../config.js";
@@ -109,6 +109,64 @@ export class UserService {
                     access_token: token,
                     token_type: "Bearer",
                 },
+            };
+
+        } catch (error) {
+            return {
+                err: true,
+                desc: (error as Error).message,
+                data: null,
+            };
+        }
+    }
+
+    async getProfile(token: string) {
+        try {
+            const decoded = await this.jwtService.verify(token);
+            if (!decoded) {
+                return {
+                    err: true,
+                    desc: "invalid_token",
+                    data: null,
+                };
+            }
+
+            // JWTPayloadSchema
+            const validateResult = validate(JWTPayloadSchema, decoded);
+            if (!validateResult.success) {
+                return {
+                    err: true,
+                    desc: "invalid_token_payload",
+                    data: null,
+                };
+            }
+
+            const userResult = await this.userRepository.findUserById(validateResult.data.sub);
+            if (userResult.err) {
+                return {
+                    err: true,
+                    desc: userResult.desc,
+                    data: null,
+                };
+            }
+
+            const userResponse = validate(UserResponseSchema, {
+                ...userResult.result,
+                href: config.get<string>('hostname') + `/api/v1/users/${userResult.result.id}`,
+
+            });
+            if (!userResponse.success) {
+                return {
+                    err: true,
+                    desc: userResponse.desc,
+                    data: null,
+                };
+            }
+
+            return {
+                err: false,
+                desc: "success",
+                data: userResponse.data,
             };
 
         } catch (error) {

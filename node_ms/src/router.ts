@@ -6,6 +6,8 @@ import { PasswordService, type IPasswordService } from "./services/password.serv
 import { JwsService } from "./services/jws.service.js";
 import { SigningKeyRepository } from "./users/repository/signing-key.repository.js";
 import { AuthController } from "./users/controller/auth.controller.js";
+import { UploadService, type IUploadService } from "./services/upload.service.js";
+import formidable from "formidable";
 
 export async function setupRouter(dbClient: MongoClient): Promise<Router> {
     const router: Router = Router();
@@ -15,7 +17,8 @@ export async function setupRouter(dbClient: MongoClient): Promise<Router> {
 
     const passwordService: IPasswordService = new PasswordService();
     const jwtService: JwsService = new JwsService(signingKeyRepository);
-    const userService = new UserService(userRepository, passwordService, jwtService);
+    const uploadService: IUploadService = new UploadService("http://localhost:8080/upload");
+    const userService = new UserService(userRepository, passwordService, jwtService, uploadService);
 
     // ./well-known endpoints can be setup here if needed
     router.get('/.well-known/jwks.json', async (req, res) => {
@@ -32,7 +35,7 @@ export async function setupRouter(dbClient: MongoClient): Promise<Router> {
     router.post('/login', authController.login.bind(authController));
     router.post('/register', authController.register.bind(authController));
     // profile
-    router.get('/profile', authController.getProfile.bind(authController));
+    router.patch('/profile', authController.updateProfile.bind(authController));
 
     return router;
 }   

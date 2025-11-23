@@ -53,7 +53,7 @@ export class UploadService implements IUploadService {
 		const maxRetries = opts.retries ?? 0;
 		const baseDelay = opts.retryDelayMs ?? 200;
 		let attempt = 0;
-		const endpoint = this.baseURL.replace(/\/+$/,'') + '/upload';
+		const endpoint = this.baseURL.replace(/\/+$/,'');
 		while (true) {
 			try {
 				const res = await axios.request({

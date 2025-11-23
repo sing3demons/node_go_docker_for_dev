@@ -4,12 +4,14 @@ import { isEmail, JWTPayloadSchema, loginSchema, signedUpSchema, UserResponseSch
 import type { JwsService } from "../../services/jws.service.js";
 import type { IPasswordService } from "../../services/password.service.js";
 import config from "../../config.js";
+import type { IUploadService, UploadOptions } from "../../services/upload.service.js";
 
 export class UserService {
     constructor(
         private readonly userRepository: IUserRepository,
         private readonly passwordService: IPasswordService,
-        private readonly jwtService: JwsService
+        private readonly jwtService: JwsService,
+        private readonly uploadService: IUploadService,
     ) { }
 
     async registerUser(data: ISignedUpUser) {
@@ -175,6 +177,21 @@ export class UserService {
                 desc: (error as Error).message,
                 data: null,
             };
+        }
+    }
+
+    async uploadAvatar(opt: UploadOptions) {
+        try {
+            const { id, href } = await this.uploadService.upload(opt);
+            const updateResult = await this.userRepository.updateUserAvatar(opt.id, href);
+
+            if (updateResult.err) {
+                throw new Error(updateResult.desc);
+            }
+
+            return { id, href };
+        } catch (error) {
+            throw error;
         }
     }
 }

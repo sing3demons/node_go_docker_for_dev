@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/joho/godotenv"
 	"github.com/sing3demons/ex/services"
 )
 
@@ -24,6 +25,10 @@ var (
 	buildcommit = "dev"
 	buildtime   = time.Now().String()
 )
+
+func init() {
+	godotenv.Load(".env")
+}
 
 func main() {
 	app := http.NewServeMux()

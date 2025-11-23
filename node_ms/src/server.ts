@@ -16,6 +16,7 @@ class AppServer {
 
     public async initialize(db: MongoClient): Promise<void> {
         this.app.use(express.json());
+        this.app.use(express.urlencoded({ extended: true }));
         this.app.use(morgan('dev'));
         // healthz
         this.app.get('/healthz', (req, res) => {

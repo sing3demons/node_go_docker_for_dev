@@ -20,6 +20,7 @@
     "@jest/globals": "^30.2.0",
     "@types/busboy": "^1.5.4",
     "@types/express": "^5.0.5",
+    "@types/formidable": "^3.4.6",
     "@types/jest": "^30.0.0",
     "@types/morgan": "^1.9.10",
     "@types/node": "^24.10.1",
@@ -31,15 +32,16 @@
   },
   "dependencies": {
     "argon2": "^0.44.0",
+    "axios": "^1.7.7",
     "busboy": "^1.6.0",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "form-data": "^4.0.0",
+    "formidable": "^3.5.4",
     "jose": "^6.1.2",
     "mongodb": "^7.0.0",
     "morgan": "^1.10.1",
     "uuid": "^13.0.0",
-    "zod": "^4.1.12",
-    "axios": "^1.7.7",
-    "form-data": "^4.0.0"
+    "zod": "^4.1.12"
   }
 }

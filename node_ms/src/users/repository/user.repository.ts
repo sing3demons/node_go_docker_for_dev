@@ -1,4 +1,4 @@
-import { MongoClient, MongoError, type InsertOneResult } from 'mongodb';
+import { MongoClient, MongoError, type InsertOneResult, type UpdateResult } from 'mongodb';
 import { v7 } from 'uuid';
 import { filterUserSchema, UserSchema, type IFilterUser, type ISignedUpUser, type IUser, type PartialFilterUser } from '../schema/user.js';
 import { validate } from '../../utils/validate.js';
@@ -19,6 +19,7 @@ export interface IUserRepository {
     findUserByUsername(filter: PartialFilterUser): Promise<IResult<IUser>>;
     userIsExist(filter: PartialFilterUser): Promise<IResult<boolean>>;
     findUserById(userId: string): Promise<IResult<IUser>>;
+    updateUserAvatar(userId: string, avatarUrl: string): Promise<IResult<UpdateResult>>;
 }
 export class UserRepository implements IUserRepository {
     private dbName: string = 'app_db';
@@ -200,6 +201,31 @@ export class UserRepository implements IUserRepository {
                 return { err: true, desc: `database_error: ${error.message}`, result: null };
             }
 
+            return { err: true, desc: (error as Error).message, result: null };
+        }
+    }
+
+    async updateUserAvatar(userId: string, avatarUrl: string): Promise<IResult<UpdateResult>> {
+        try {
+            const db = this.dbClient.db(this.dbName);
+            const collection = db.collection<IUser>(this.collectionName);
+
+            const updateResult = await collection.updateOne(
+                { id: userId },
+                {
+                    $set: {
+                        avatar: avatarUrl,
+                        updatedAt: new Date().toISOString(),
+                    }
+                }
+            );
+
+            if (updateResult.matchedCount === 0) {
+                return { err: true, desc: "user_not_found", result: null };
+            }
+
+            return { err: false, desc: "success", result: updateResult };
+        } catch (error) {
             return { err: true, desc: (error as Error).message, result: null };
         }
     }

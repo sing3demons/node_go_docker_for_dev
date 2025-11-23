@@ -24,7 +24,9 @@ RUN go build -trimpath -ldflags="\
 FROM alpine:3.20
 
 # Create non-root user
-RUN adduser -D appuser
+RUN adduser -D appuser \
+    && mkdir -p /app/uploads \
+    && chown -R appuser:appuser /app
 
 WORKDIR /app
 

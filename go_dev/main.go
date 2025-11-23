@@ -33,8 +33,10 @@ func main() {
 	})
 
 	app.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		resp := Response{w: w}
+		resp.JSONResponse(http.StatusOK, map[string]string{
+			"status": "OK",
+		})
 	})
 
 	validator := services.NewTokenValidator(os.Getenv("WELL_KNOWN_JWKS_URL"), 15*time.Minute)
@@ -48,24 +50,19 @@ func main() {
 
 	app.HandleFunc("POST /xxx", fileUploadHandler)
 
+	// check if uploads directory exists, if not create it
+	if _, err := os.Stat("./uploads"); os.IsNotExist(err) {
+		os.Mkdir("uploads", 0755)
+	}
 	// Serve static files from uploads directory
 	app.Handle("/images/", http.StripPrefix("/images/", http.FileServer(http.Dir("./uploads"))))
 
 	app.HandleFunc("/x", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		// content-type application/json
-		w.Header().Set("Content-Type", "application/json")
-
-		err := json.NewEncoder(w).Encode(map[string]any{
+		resp := Response{w: w}
+		resp.JSONResponse(http.StatusOK, map[string]any{
 			"buildcommit": buildcommit,
 			"buildtime":   buildtime,
 		})
-
-		if err != nil {
-			log.Printf("Error encoding JSON response: %v", err)
-			// If encoding fails, send an internal server error response
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		}
 	})
 
 	// Start HTTP server

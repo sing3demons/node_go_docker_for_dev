@@ -27,7 +27,9 @@ var (
 )
 
 func init() {
-	godotenv.Load(".env")
+	if os.Getenv("MODE") != "production" {
+		godotenv.Load(".env")
+	}
 }
 
 func main() {

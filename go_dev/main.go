@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,6 +15,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/sing3demons/ex/services"
 )
 
 var (
@@ -33,7 +37,12 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	fileHandler := &FileManager{basePath: "uploads"}
+	validator := services.NewTokenValidator(os.Getenv("WELL_KNOWN_JWKS_URL"), 15*time.Minute)
+
+	fileHandler := &FileManager{
+		basePath:  "uploads",
+		validator: validator,
+	}
 	app.HandleFunc("POST /upload", fileHandler.HandleFileUpload)
 	app.HandleFunc("DELETE /images/{id}", fileHandler.DeleteFileHandler)
 
@@ -181,7 +190,8 @@ func isValidFileType(file []byte) bool {
 }
 
 type FileManager struct {
-	basePath string
+	basePath  string
+	validator *services.TokenValidator
 }
 
 func (fm *FileManager) SaveFile(fileName string, data []byte) (string, error) {
@@ -221,12 +231,44 @@ type Response struct {
 func (fm *FileManager) HandleFileUpload(w http.ResponseWriter, r *http.Request) {
 	resp := Response{w: w}
 
+	token, err := fm.validator.ValidateToken(strings.Split(r.Header.Get("Authorization"), "Bearer ")[1])
+	if err != nil {
+		resp.JSONResponse(http.StatusUnauthorized, map[string]string{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	fmt.Println("TOKEN:", token.Claims)
+	// to map[string]any
+
+	claimsMap := make(map[string]any)
+	if mapClaims, ok := token.Claims.(jwt.MapClaims); ok {
+		maps.Copy(claimsMap, mapClaims)
+	}
+	fmt.Println("CLAIMS MAP:", claimsMap)
+	sub, ok := claimsMap["sub"].(string)
+	if !ok {
+		resp.JSONResponse(http.StatusUnauthorized, map[string]string{
+			"error": "invalid token claims",
+		})
+		return
+	}
+
+	fmt.Println("SUB:", sub)
+
 	// [Existing code here]
 	r.ParseMultipartForm(10 << 20)
-	fileName := r.FormValue("filename")
+	fileName := r.FormValue("id")
 	if fileName == "" {
 		resp.JSONResponse(http.StatusBadRequest, map[string]string{
 			"error": "Filename is required",
+		})
+		return
+	}
+	if sub != fileName {
+		resp.JSONResponse(http.StatusUnauthorized, map[string]string{
+			"error": "unauthorized to upload this file",
 		})
 		return
 	}

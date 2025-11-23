@@ -17,6 +17,16 @@ export async function setupRouter(dbClient: MongoClient): Promise<Router> {
     const jwtService: JwsService = new JwsService(signingKeyRepository);
     const userService = new UserService(userRepository, passwordService, jwtService);
 
+    // ./well-known endpoints can be setup here if needed
+    router.get('/.well-known/jwks.json', async (req, res) => {
+        try {
+            const jwks = await jwtService.getJWKS();
+            res.json(jwks);
+        } catch (error) {
+            res.status(500).json({ error: 'Failed to retrieve JWKS' });
+        }
+    });
+
     // Import and setup controllers here, e.g.:
     const authController = new AuthController(userService);
     router.post('/login', authController.login.bind(authController));
